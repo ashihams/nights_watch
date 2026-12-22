@@ -1,6 +1,6 @@
 /**
  * Policy Engine — rule-based evaluation of each Executor step against the plan.
- * Prior-run context comes from the HistoryProvider (currently SigNoz Query API).
+ * Prior-run context comes from the HistoryProvider (local SQLite policy history).
  *
  * Policy Score formula (inspectable):
  *   score = min(100, sum(weight for each fired rule))
@@ -170,25 +170,23 @@ export async function evaluateStep(
     evalMinorParamDeviation(input.plan, input.report),
   ];
 
-  // Mild uplift if prior scores this run were already elevated (real Query API context).
-  let score = aggregatePolicyScore(ruleTrace);
+  // Prior elevated scores are recorded for operators but never change the score.
   if (prior.available && prior.previousScores.some((s) => s >= config.pauseThreshold)) {
-    score = Math.min(100, score + 5);
     ruleTrace.push({
       ruleName: "prior_elevated_context",
-      fired: true,
-      weight: 5,
-      detail: `SigNoz prior scores: [${prior.previousScores.join(",")}]`,
-    });
-    score = aggregatePolicyScore(ruleTrace);
-  } else if (!prior.available) {
-    ruleTrace.push({
-      ruleName: "signoz_query_degraded",
       fired: false,
       weight: 0,
-      detail: prior.error ?? "SigNoz Query API unreachable; continuing on local rules",
+      detail: `prior scores this run: [${prior.previousScores.join(",")}] (informational)`,
+    });
+  } else if (!prior.available) {
+    ruleTrace.push({
+      ruleName: "history_degraded",
+      fired: false,
+      weight: 0,
+      detail: prior.error ?? "policy history unavailable; continuing on local rules",
     });
   }
+  const score = aggregatePolicyScore(ruleTrace);
 
   const evaluation: PolicyEvaluation = {
     score,
@@ -215,14 +213,14 @@ export async function evaluateStep(
       "checkpoint.id": input.checkpointId,
       "policy.score": score,
       "policy.firedCount": ruleTrace.filter((r) => r.fired).length,
-      "signoz.queried": prior.available,
+      "history.available": prior.available,
     },
     (span) => {
       span.addEvent("policy.rule_trace", {
         "ruleTrace.json": JSON.stringify(ruleTrace).slice(0, 4000),
       });
       if (prior.error) {
-        span.addEvent("signoz.query.degraded", { error: prior.error.slice(0, 500) });
+        span.addEvent("history.degraded", { error: prior.error.slice(0, 500) });
       }
     },
   );

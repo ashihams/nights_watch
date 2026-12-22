@@ -110,7 +110,8 @@ Each stage ends with backend + dashboard typecheck, dashboard build, a commit, a
 - `SqliteHistoryProvider` on the existing `node:sqlite` DB: table `policy_evaluations(run_id, step_id, checkpoint_id, score, rule_trace_json, ts)` + index on `run_id`.
 - Policy Engine calls `recordEvaluation` after scoring; prior context comes from the table.
 - **Decision (agreed):** keep the `prior_elevated_context` rule but **don't let it change scores** — it is recorded in the rule trace with weight 0 (informational), so scores and actions match the Stage 0 baseline.
-- Remove `signoz_query_degraded`; `signoz.queried` span attr → `history.available`.
+- Remove `signoz_query_degraded` (now `history_degraded`); `signoz.queried` span attr → `history.available`.
+- `signoz/query-client.ts` and the Stage 1 SigNoz history wrapper are deleted here, since nothing calls them any more.
 - Tests with `node:test` via `tsx` (no new dependencies): store round-trip, per-run isolation, prior-score context, uplift recorded but score unchanged. `npm test` script added.
 
 ### Stage 3 — Local explanation context
