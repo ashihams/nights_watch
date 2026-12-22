@@ -3,8 +3,11 @@
 Goal: Nights Watch runs fully without SigNoz while keeping the control loop intact —
 score each step, explain violations, human approval, checkpoint, rollback, re-plan, resume.
 
-Branch: `feature/remove-signoz` (based on `feature/phase-8-demo-prep`, so the PR to `main`
-also carries the 9 unmerged deploy/docs commits from that branch).
+Repo: [`ashihams/nights_watch`](https://github.com/ashihams/nights_watch). Each stage is its own PR,
+stacked on the previous one:
+
+`main` ← `import/nights-watch` (project as of `feature/phase-8-demo-prep` @ `d31782d`)
+← `stage-0/audit` ← `stage-1/interfaces` ← … ← `stage-6/verification`.
 
 This task overrides the SigNoz requirements in `README.md`, `PROJECT_OVERVIEW.md`,
 `CURSOR_GUIDE.md` and `CONTRIBUTING.md`.
@@ -100,7 +103,7 @@ Each stage ends with backend + dashboard typecheck, dashboard build, a commit, a
   - `gather({ runId, plan, evaluation, report }) → { source, ok, text, error? }`
 - `SignozHistoryProvider` wraps `fetchPriorPolicyContext`; `SignozContextProvider` wraps `gatherMcpContext`.
 - Policy Engine and Explanation Layer take providers via a small module-level getter (default = SigNoz), so tests can swap them.
-- Open a **draft** PR `feature/remove-signoz` → `main`.
+- Open a **draft** PR `stage-1/interfaces` → `stage-0/audit`.
 
 ### Stage 2 — Local history (SQLite)
 
@@ -136,7 +139,7 @@ Each stage ends with backend + dashboard typecheck, dashboard build, a commit, a
 
 - With SigNoz stopped: `npm run happy-path`, `npm run happy-path:drift`, plus the dashboard **Start run (inject drift)** → **Reject & recover** flow (manual steps provided).
 - Compare against the baseline above: same statuses, scores, checkpoint labels, recovery count; explanation text changes only in its context note; no ~4 s / ~12 s timeouts.
-- Mark the PR ready for review. Do not merge.
+- Mark the stacked PRs ready for review. Do not merge.
 
 ---
 
