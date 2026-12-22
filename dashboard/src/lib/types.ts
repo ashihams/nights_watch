@@ -39,8 +39,8 @@ export type RunSummary = {
   lastRestoredCheckpointId?: string;
   lastExplanation?: {
     text: string;
-    mcpInvoked: boolean;
-    mcpOk: boolean;
+    contextSource: string;
+    contextOk: boolean;
     source: string;
   };
   awaitingApproval?: boolean;
@@ -66,8 +66,8 @@ export type ExplanationEvent = {
   stepId: string;
   score: number;
   text: string;
-  mcpInvoked: boolean;
-  mcpOk: boolean;
+  contextSource: string;
+  contextOk: boolean;
   timestamp: string;
 };
 

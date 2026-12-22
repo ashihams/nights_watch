@@ -119,6 +119,8 @@ Each stage ends with backend + dashboard typecheck, dashboard build, a commit, a
 - `LocalContextProvider`: builds context from the plan (goal, budget, steps), recent steps for the run (from the history table + checkpoints), and the violated rules in the triggering evaluation.
 - Works with no LLM key: deterministic fallback uses the local context (no MCP note).
 - Wire contract: replace `mcpInvoked` / `mcpOk` with `contextSource` (`"local"`) / `contextOk` in backend, WS payloads, dashboard types and the feed badge ("context ok / degraded").
+- The fallback's second sentence now carries the local context ("the plan expected … and the last checkpoint before this step is …"). The old MCP note was a third sentence and was always cut by the two-sentence limit.
+- `signoz/mcp-client.ts` and the Stage 1 SigNoz context wrapper are deleted here (no longer used); `backend/src/signoz/` is gone.
 - Tests: context contents, no-LLM explanation text, schema validation.
 
 ### Stage 4 — Telemetry

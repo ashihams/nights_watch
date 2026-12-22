@@ -1,8 +1,8 @@
 /**
  * Context provider registry for the Explanation Layer.
- * Tests swap the provider with `setContextProvider`.
+ * Defaults to local data; tests swap it with `setContextProvider`.
  */
-import { signozContextProvider } from "./signoz-context-provider.js";
+import { localContextProvider } from "./local-context-provider.js";
 import type { ContextProvider } from "./types.js";
 
 export type {
@@ -10,8 +10,13 @@ export type {
   ContextRequest,
   ExplanationContext,
 } from "./types.js";
+export {
+  createLocalContextProvider,
+  localContextProvider,
+  type LocalContextSources,
+} from "./local-context-provider.js";
 
-let provider: ContextProvider = signozContextProvider;
+let provider: ContextProvider = localContextProvider;
 
 export function getContextProvider(): ContextProvider {
   return provider;

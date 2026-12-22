@@ -11,7 +11,7 @@ export interface ContextRequest {
 
 /** Extra context the Explanation Layer folds into its prompt and fallback text. */
 export interface ExplanationContext {
-  /** Provider that produced the context, e.g. "signoz_mcp". */
+  /** Provider that produced the context, e.g. "local". */
   source: string;
   /** Tool or query used to gather it (recorded on the explanation span). */
   tool: string;
@@ -19,7 +19,7 @@ export interface ExplanationContext {
   ok: boolean;
   /** Raw context for the LLM prompt; may be empty. */
   text: string;
-  /** One sentence appended to the deterministic fallback explanation. */
+  /** Clause (no trailing period) appended to the deterministic fallback explanation. */
   note: string;
   error?: string;
 }
