@@ -1,13 +1,19 @@
 /**
  * History provider registry for the Policy Engine.
- * Tests swap the provider with `setHistoryProvider`.
+ * Defaults to the local SQLite store; tests swap it with `setHistoryProvider`.
  */
-import { signozHistoryProvider } from "./signoz-history-provider.js";
+import { sqliteHistoryProvider } from "./sqlite-history-provider.js";
 import type { HistoryProvider } from "./types.js";
 
 export type { HistoryProvider, PriorPolicyContext } from "./types.js";
+export {
+  createSqliteHistoryProvider,
+  sqliteHistoryProvider,
+  type SqliteHistoryProvider,
+  type StoredEvaluation,
+} from "./sqlite-history-provider.js";
 
-let provider: HistoryProvider = signozHistoryProvider;
+let provider: HistoryProvider = sqliteHistoryProvider;
 
 export function getHistoryProvider(): HistoryProvider {
   return provider;
