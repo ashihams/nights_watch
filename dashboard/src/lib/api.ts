@@ -1,6 +1,9 @@
 import { apiUrl } from "./endpoints";
 import type {
   CheckpointRow,
+  CodexDefaults,
+  CodexPlanInput,
+  CodexRunSummary,
   ExplanationEvent,
   RecoveryMetrics,
   RunSummary,
@@ -71,4 +74,44 @@ export function submitDecision(
     method: "POST",
     body: JSON.stringify({ decision }),
   });
+}
+
+export function getCodexDefaults(): Promise<CodexDefaults> {
+  return request("/codex/defaults");
+}
+
+export function createCodexDemoRepo(): Promise<{ repoRoot: string; plan: CodexPlanInput }> {
+  return request("/codex/demo-repo", { method: "POST", body: "{}" });
+}
+
+export function startCodexRun(plan: CodexPlanInput): Promise<CodexRunSummary> {
+  return request("/codex/runs", { method: "POST", body: JSON.stringify(plan) });
+}
+
+export function listCodexRuns(): Promise<{ runs: CodexRunSummary[] }> {
+  return request("/codex/runs");
+}
+
+export function getCodexRun(runId: string): Promise<CodexRunSummary> {
+  return request(`/codex/runs/${runId}`);
+}
+
+export function getCodexCheckpoints(
+  runId: string,
+): Promise<{ runId: string; checkpoints: CheckpointRow[] }> {
+  return request(`/codex/runs/${runId}/checkpoints`);
+}
+
+export function submitCodexDecision(
+  runId: string,
+  decision: "approve" | "reject",
+): Promise<{ ok: boolean; run: CodexRunSummary }> {
+  return request(`/codex/runs/${runId}/decision`, {
+    method: "POST",
+    body: JSON.stringify({ decision }),
+  });
+}
+
+export function stopCodexRun(runId: string): Promise<{ ok: boolean; run: CodexRunSummary }> {
+  return request(`/codex/runs/${runId}/stop`, { method: "POST", body: "{}" });
 }

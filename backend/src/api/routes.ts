@@ -21,6 +21,7 @@ import {
 import { runDemoSequence } from "../executor/demo-sequence.js";
 import { getRecoveryProcessMetrics } from "../recovery/process-metrics.js";
 import { config } from "../config/index.js";
+import { registerCodexRoutes } from "../codex/routes.js";
 
 const StartRunBody = z.object({
   task: z
@@ -53,6 +54,8 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
     rollback: config.rollbackThreshold,
     hardStop: config.hardStopThreshold,
   }));
+
+  await registerCodexRoutes(app);
 
   /** Process-local recovery aggregates (reset on backend restart). */
   app.get("/metrics/recovery", async () => getRecoveryProcessMetrics());
