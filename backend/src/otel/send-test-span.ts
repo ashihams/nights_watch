@@ -1,37 +1,39 @@
 /**
- * Phase 0 Checkpoint script: emit one manually-sent test span to SigNoz.
+ * OTLP smoke test: emit one test span to whatever collector
+ * OTEL_EXPORTER_OTLP_ENDPOINT points at (any OTLP HTTP backend).
  * Run: npm run otel:test
- * Then confirm the span appears in the SigNoz UI (Traces → service nights-watch).
  */
+import { config } from "../config/index.js";
 import { initOtel, shutdownOtel, withSpan, SpanNames } from "./index.js";
 
 async function main(): Promise<void> {
-  initOtel();
+  if (!initOtel()) {
+    console.log(
+      "[otel:test] nothing to do — set OTEL_EXPORTER_OTLP_ENDPOINT (e.g. http://localhost:4318) to test export",
+    );
+    return;
+  }
 
   const sentAt = new Date().toISOString();
   await withSpan(
     SpanNames.TEST,
     {
-      "nights-watch.phase": "0",
       "nights-watch.checkpoint": "otel-pipeline",
-      "test.purpose": "Confirm OTel → SigNoz ingestion works before feature work",
+      "test.purpose": "Confirm OTLP export works",
       "test.sent_at": sentAt,
     },
     async (span) => {
-      span.addEvent("phase0.test_span_emitted", {
-        message: "Hello from Nights Watch Phase 0",
+      span.addEvent("test_span_emitted", {
+        message: "Hello from Nights Watch",
       });
       console.log(`[otel:test] emitted span "${SpanNames.TEST}" at ${sentAt}`);
-      console.log(
-        `[otel:test] Look in SigNoz UI → Traces → filter service.name = nights-watch`,
-      );
     },
   );
 
-  // Give the exporter a moment to flush, then shut down cleanly.
-  await new Promise((r) => setTimeout(r, 1500));
   await shutdownOtel();
-  console.log("[otel:test] done — if SigNoz is reachable, the span should be visible shortly.");
+  console.log(
+    `[otel:test] done — look for service.name=${config.otel.serviceName} in your OTLP backend`,
+  );
 }
 
 main().catch(async (err) => {

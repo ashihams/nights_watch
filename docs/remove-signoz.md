@@ -129,6 +129,7 @@ Each stage ends with backend + dashboard typecheck, dashboard build, a commit, a
 - Exporter failures never crash or block: spans/metrics helpers keep working against the no-op API provider; export errors are swallowed and logged once.
 - `npm run spans:verify` (WSL ClickHouse) is removed; replaced by `npm run runs:inspect -- <runId>` that prints the local policy history + checkpoints. `npm run otel:test` stays as a generic OTLP smoke test (no SigNoz wording).
 - Test: init with unset endpoint and with an unreachable endpoint; a span helper call and `shutdownOtel()` both resolve.
+- Done: exporters use a 3 s timeout and `shutdownOtel()` waits at most 5 s. Export works with any OTLP HTTP collector, and `OTEL_EXPORTER_OTLP_HEADERS` / `OTEL_SERVICE_NAME` are unchanged. With export disabled, trace IDs are all zeros (nothing in the app reads them). `happy-path` no longer sleeps 2.5 s before flushing.
 
 ### Stage 5 — Cleanup and docs
 
