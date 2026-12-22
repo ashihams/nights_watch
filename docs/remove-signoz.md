@@ -153,6 +153,32 @@ Each stage ends with backend + dashboard typecheck, dashboard build, a commit, a
 - Compare against the baseline above: same statuses, scores, checkpoint labels, recovery count; explanation text changes only in its context note; no ~4 s / ~12 s timeouts.
 - Mark the stacked PRs ready for review. Do not merge.
 
+#### Results (22 Dec 2026, `stage-6/verification`)
+
+SigNoz was stopped: Docker Desktop and the Ubuntu WSL distro were both down. The old Windows `netsh portproxy` rules on 127.0.0.1 ports 4317, 4318, 8000 and 8080 still accepted connections but never answered. That is harsher than "connection refused", so Mode B below covers the worst case. No LLM key was set.
+
+Static checks: backend `typecheck` and `npm test` pass (19/19). Dashboard `typecheck` and `build` pass.
+
+The dashboard flow was driven through the same REST calls the UI makes: `POST /runs/demo {injectDrift:true}`, poll `GET /runs/:id` until `awaiting_approval`, then `POST /runs/:id/decision {decision:"reject"}`.
+
+| Path | Baseline (Stage 0) | Mode A: export off | Mode B: export to the hanging `localhost:4318` |
+|---|---|---|---|
+| `happy-path` | completed, all scores 0, 5 checkpoints, ~32 s | completed, scores 0, ~6 s | completed, scores 0, ~6 s |
+| `happy-path:drift` | paused at 40 (`budget_breach`), reject, rollback to `search_complete`, completed, recoveries 1, ~51 s | same, ~7 s | same, ~7 s |
+| Dashboard inject drift → Reject & recover | not recorded | paused at 40 after ~1 s, reject, rollback to cp-1 `search_complete`, completed, recoveries 1, ~6 s | same, ~6 s |
+
+- **Checkpoint labels:** same in every drift run: `plan_generated, search_complete, option_selected ($1200), option_selected ($189), before_booking, pre_irreversible`.
+- **Dashboard feed:** in order:
+  - search in policy
+  - the local-context explanation (`contextSource=local`, `contextOk=true`)
+  - the approval pause, then the operator rejection
+  - recovery
+  - select, confirm and book in policy
+  - "Run completed after recovery".
+- **Explanation:** only sentence 2 changed. It now carries the local note ("…the plan expected select_flight for "select" within $400, and the last checkpoint before this step is "search_complete" ($0 spent)") instead of the MCP-degraded note.
+- **Mode B:** the backend logged one `[otel] export failed … timed out (3000 ms)` warning and suppressed the rest. No run was slowed or blocked, and the CLI's `shutdownOtel()` returned promptly.
+- **Already true at baseline:** `RunSummary.budgetConsumed` reports 378 (select + book at $189 each) on both clean and recovered runs. This work didn't change it.
+
 ---
 
 ## 4. Risks and notes
