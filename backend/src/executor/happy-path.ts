@@ -101,9 +101,8 @@ async function main(): Promise<void> {
         `[happy-path] local checkpoints: npm run checkpoints:list -- ${started.runId}`,
       );
       console.log(
-        `[happy-path] ClickHouse spans:  npm run spans:verify -- ${started.runId}`,
+        `[happy-path] local run report: npm run runs:inspect -- ${started.runId}`,
       );
-      await new Promise((r) => setTimeout(r, 2500));
       await shutdownOtel();
       return;
     }

@@ -18,6 +18,8 @@ import {
   metrics,
   SpanStatusCode,
   ROOT_CONTEXT,
+  diag,
+  DiagLogLevel,
   type Span,
   type SpanContext,
   type Tracer,
@@ -52,20 +54,72 @@ function parseOtelHeaders(raw: string): Record<string, string> {
   return headers;
 }
 
-/** Start the OTel Node SDK (traces + metrics → SigNoz OTLP HTTP). Safe to call once. */
-export function initOtel(): void {
-  if (initialized) return;
+const EXPORT_TIMEOUT_MS = 3_000;
+const SHUTDOWN_TIMEOUT_MS = 5_000;
+
+/** Reports the first export failure once; the run never depends on the collector. */
+function installExportErrorLogger(): void {
+  let reported = false;
+  const report = (message: string, ...args: unknown[]) => {
+    if (reported) return;
+    reported = true;
+    const detail = [message, ...args.map(String)].join(" ").slice(0, 300);
+    console.warn(
+      `[otel] export failed (collector unreachable?) — continuing without it; further errors suppressed: ${detail}`,
+    );
+  };
+  diag.setLogger(
+    {
+      error: report,
+      warn: () => undefined,
+      info: () => undefined,
+      debug: () => undefined,
+      verbose: () => undefined,
+    },
+    DiagLogLevel.ERROR,
+  );
+}
+
+export interface InitOtelOptions {
+  /** OTLP HTTP base URL; defaults to OTEL_EXPORTER_OTLP_ENDPOINT. Empty disables export. */
+  endpoint?: string;
+}
+
+export function isOtelEnabled(): boolean {
+  return sdk !== null;
+}
+
+/**
+ * Start the OTel Node SDK (traces + metrics → any OTLP HTTP collector) when an
+ * endpoint is configured. Without one, the OTel API stays a no-op. Safe to call once.
+ * Returns whether export is enabled.
+ */
+export function initOtel(options: InitOtelOptions = {}): boolean {
+  if (initialized) return sdk !== null;
+  initialized = true;
+
+  const endpoint = (options.endpoint ?? config.otel.endpoint)
+    .trim()
+    .replace(/\/$/, "");
+  if (!endpoint) {
+    console.log(
+      "[otel] export disabled (OTEL_EXPORTER_OTLP_ENDPOINT unset) — spans/metrics are no-ops",
+    );
+    return false;
+  }
 
   const headers = parseOtelHeaders(config.otel.headers);
-  const endpoint = config.otel.endpoint.replace(/\/$/, "");
   const traceExporter = new OTLPTraceExporter({
     url: `${endpoint}/v1/traces`,
     headers,
+    timeoutMillis: EXPORT_TIMEOUT_MS,
   });
   const metricExporter = new OTLPMetricExporter({
     url: `${endpoint}/v1/metrics`,
     headers,
+    timeoutMillis: EXPORT_TIMEOUT_MS,
   });
+  installExportErrorLogger();
 
   sdk = new NodeSDK({
     resource: new Resource({
@@ -77,11 +131,18 @@ export function initOtel(): void {
     metricReader: new PeriodicExportingMetricReader({
       exporter: metricExporter,
       exportIntervalMillis: 5_000,
+      exportTimeoutMillis: EXPORT_TIMEOUT_MS,
     }),
   });
 
-  sdk.start();
-  initialized = true;
+  try {
+    sdk.start();
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn(`[otel] SDK failed to start — continuing without export: ${message}`);
+    sdk = null;
+    return false;
+  }
 
   const meter = getMeter();
   policyScoreGauge = meter.createGauge("nights_watch.policy_score", {
@@ -121,16 +182,37 @@ export function initOtel(): void {
     { description: "Total policy violations flagged" },
   );
   console.log(
-    `[otel] initialized → ${config.otel.endpoint} (service=${config.otel.serviceName})`,
+    `[otel] export enabled → ${endpoint} (service=${config.otel.serviceName})`,
   );
+  return true;
 }
 
-/** Flush and shut down exporters. Call before process exit. */
+/** Flush and shut down exporters (bounded wait; never throws). Call before process exit. */
 export async function shutdownOtel(): Promise<void> {
-  if (!sdk) return;
-  await sdk.shutdown();
-  sdk = null;
   initialized = false;
+  if (!sdk) return;
+  const current = sdk;
+  sdk = null;
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([
+      current.shutdown(),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          console.warn(
+            `[otel] shutdown flush exceeded ${SHUTDOWN_TIMEOUT_MS}ms — dropping unsent telemetry`,
+          );
+          resolve();
+        }, SHUTDOWN_TIMEOUT_MS);
+        timer.unref();
+      }),
+    ]);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.warn(`[otel] shutdown error ignored: ${message}`);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
   policyScoreGauge = null;
   recoveryAttemptsCounter = null;
   rollbackSuccessCounter = null;

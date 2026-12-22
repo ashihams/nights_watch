@@ -11,7 +11,7 @@
     "happy-path": "tsx src/executor/happy-path.ts",
     "happy-path:drift": "tsx src/executor/happy-path.ts --drift",
     "checkpoints:list": "tsx src/checkpoints/inspect.ts",
-    "spans:verify": "tsx src/otel/verify-spans-cli.ts",
+    "runs:inspect": "tsx src/history/inspect-run.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsx --test \"test/**/*.test.ts\""
   },

@@ -47,7 +47,8 @@ export const config = {
   nodeEnv: process.env.NODE_ENV ?? "development",
   corsOrigins: parseCorsOrigins(),
   otel: {
-    endpoint: process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? "http://localhost:4318",
+    /** Empty = OTel export disabled (spans/metrics become no-ops). */
+    endpoint: (process.env.OTEL_EXPORTER_OTLP_ENDPOINT ?? "").trim(),
     headers: process.env.OTEL_EXPORTER_OTLP_HEADERS ?? "",
     serviceName: process.env.OTEL_SERVICE_NAME ?? "nights-watch",
   },
