@@ -1,6 +1,6 @@
 /**
  * Policy Engine — rule-based evaluation of each Executor step against the plan.
- * SigNoz access: Query API only (prior scores / budget context). Never MCP.
+ * Prior-run context comes from the HistoryProvider (currently SigNoz Query API).
  *
  * Policy Score formula (inspectable):
  *   score = min(100, sum(weight for each fired rule))
@@ -14,7 +14,7 @@ import {
   POLICY_WEIGHT_TOOL_MISMATCH,
 } from "../config/index.js";
 import { SpanNames, recordPolicyScore, withChildSpan } from "../otel/index.js";
-import { fetchPriorPolicyContext } from "../signoz/query-client.js";
+import { getHistoryProvider } from "../history/index.js";
 import type { Plan } from "../types/plan.js";
 import type { StepReport } from "../types/step-report.js";
 import type { PolicyEvaluation, RuleResult } from "../types/policy.js";
@@ -159,7 +159,8 @@ export async function evaluateStep(
   input: EvaluateStepInput,
 ): Promise<PolicyEvaluation> {
   const actionTarget = input.actionTarget ?? "flights";
-  const prior = await fetchPriorPolicyContext(input.runId);
+  const history = getHistoryProvider();
+  const prior = await history.getPriorContext(input.runId);
 
   const ruleTrace: RuleResult[] = [
     evalToolMismatch(input.plan, input.report),
@@ -171,7 +172,7 @@ export async function evaluateStep(
 
   // Mild uplift if prior scores this run were already elevated (real Query API context).
   let score = aggregatePolicyScore(ruleTrace);
-  if (prior.queried && prior.previousScores.some((s) => s >= config.pauseThreshold)) {
+  if (prior.available && prior.previousScores.some((s) => s >= config.pauseThreshold)) {
     score = Math.min(100, score + 5);
     ruleTrace.push({
       ruleName: "prior_elevated_context",
@@ -180,7 +181,7 @@ export async function evaluateStep(
       detail: `SigNoz prior scores: [${prior.previousScores.join(",")}]`,
     });
     score = aggregatePolicyScore(ruleTrace);
-  } else if (!prior.queried) {
+  } else if (!prior.available) {
     ruleTrace.push({
       ruleName: "signoz_query_degraded",
       fired: false,
@@ -198,6 +199,8 @@ export async function evaluateStep(
     stepId: input.report.stepId,
   };
 
+  await history.recordEvaluation(evaluation);
+
   recordPolicyScore(score, {
     "run.id": input.runId,
     "step.id": input.report.stepId,
@@ -212,7 +215,7 @@ export async function evaluateStep(
       "checkpoint.id": input.checkpointId,
       "policy.score": score,
       "policy.firedCount": ruleTrace.filter((r) => r.fired).length,
-      "signoz.queried": prior.queried,
+      "signoz.queried": prior.available,
     },
     (span) => {
       span.addEvent("policy.rule_trace", {

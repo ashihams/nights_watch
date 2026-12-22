@@ -1,13 +1,13 @@
 /**
  * Explanation Layer — plain-language "why" for policy violations.
- * SigNoz access: MCP only (exploratory). Never Query API here.
+ * Exploratory context comes from the ContextProvider (currently SigNoz MCP).
  * Pushes explanations to the dashboard WebSocket feed.
  */
 import { z } from "zod";
 import type { SpanContext } from "@opentelemetry/api";
 import { config } from "../config/index.js";
 import { SpanNames, withChildSpan } from "../otel/index.js";
-import { gatherMcpContext } from "../signoz/mcp-client.js";
+import { getContextProvider } from "./context/index.js";
 import { broadcastExplanation } from "../api/ws-hub.js";
 import type { Plan } from "../types/plan.js";
 import type { PolicyEvaluation } from "../types/policy.js";
@@ -25,7 +25,7 @@ function deterministicExplanation(input: {
   plan: Plan;
   evaluation: PolicyEvaluation;
   report: StepReport;
-  mcpNote: string;
+  contextNote: string;
 }): string {
   const fired = input.evaluation.ruleTrace
     .filter((r) => r.fired)
@@ -33,8 +33,8 @@ function deterministicExplanation(input: {
     .join("; ");
   const sentence1 = `The agent planned to keep spend under $${input.plan.maxBudget}, but step "${input.report.stepId}" used tool ${input.report.tool} at $${input.report.costUsd} (policy score ${input.evaluation.score}).`;
   const sentence2 = fired
-    ? `Rules fired: ${fired}. ${input.mcpNote}`
-    : `No named rules beyond score aggregation. ${input.mcpNote}`;
+    ? `Rules fired: ${fired}. ${input.contextNote}`
+    : `No named rules beyond score aggregation. ${input.contextNote}`;
   return `${sentence1} ${sentence2}`.slice(0, 500);
 }
 
@@ -108,15 +108,12 @@ export async function explainViolation(input: {
   report: StepReport;
   parentSpanContext: SpanContext;
 }): Promise<Explanation> {
-  // 1) MCP context (required integration point — never Query API)
-  const mcp = await gatherMcpContext({ runId: input.runId });
-  const mcpInvoked = true; // gatherMcpContext always attempts the MCP path
-  const mcpOk = mcp.ok;
-  const mcpText = mcp.text;
-  const mcpError = mcp.error;
-  const mcpNote = mcpOk
-    ? "SigNoz MCP supplied related-trace context."
-    : `SigNoz MCP was invoked but returned no usable context (${mcpError ?? "empty"}).`;
+  const ctx = await getContextProvider().gather({
+    runId: input.runId,
+    plan: input.plan,
+    evaluation: input.evaluation,
+    report: input.report,
+  });
 
   const prompt = [
     `Plan goal: ${input.plan.goal}`,
@@ -124,7 +121,7 @@ export async function explainViolation(input: {
     `Action: step=${input.report.stepId} tool=${input.report.tool} costUsd=${input.report.costUsd}`,
     `Policy score: ${input.evaluation.score}`,
     `Rule trace: ${JSON.stringify(input.evaluation.ruleTrace)}`,
-    `MCP context (may be empty/error): ${mcpText.slice(0, 2000) || mcpError || "(none)"}`,
+    `MCP context (may be empty/error): ${ctx.text.slice(0, 2000) || ctx.error || "(none)"}`,
     "Write 1-2 plain sentences explaining the violation to a human operator.",
   ].join("\n");
 
@@ -136,7 +133,7 @@ export async function explainViolation(input: {
       plan: input.plan,
       evaluation: input.evaluation,
       report: input.report,
-      mcpNote,
+      contextNote: ctx.note,
     });
   }
 
@@ -145,8 +142,8 @@ export async function explainViolation(input: {
 
   const explanation = ExplanationSchema.parse({
     text,
-    mcpInvoked,
-    mcpOk,
+    mcpInvoked: ctx.invoked,
+    mcpOk: ctx.ok,
     source,
   });
 
@@ -165,12 +162,12 @@ export async function explainViolation(input: {
     (span) => {
       span.addEvent("policy.explanation", {
         "explanation.text": explanation.text,
-        "mcp.tool": mcp.toolName,
+        "mcp.tool": ctx.tool,
         "mcp.ok": explanation.mcpOk,
       });
-      if (mcpError) {
+      if (ctx.error) {
         span.addEvent("signoz.mcp.degraded", {
-          error: String(mcpError).slice(0, 500),
+          error: String(ctx.error).slice(0, 500),
         });
       }
     },
