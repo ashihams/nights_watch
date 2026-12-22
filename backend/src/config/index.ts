@@ -52,12 +52,6 @@ export const config = {
     headers: process.env.OTEL_EXPORTER_OTLP_HEADERS ?? "",
     serviceName: process.env.OTEL_SERVICE_NAME ?? "nights-watch",
   },
-  signoz: {
-    queryApiUrl: process.env.SIGNOZ_QUERY_API_URL ?? "http://localhost:8080",
-    apiKey: process.env.SIGNOZ_API_KEY ?? "",
-    mcpEndpoint: process.env.SIGNOZ_MCP_ENDPOINT ?? "http://localhost:8000",
-    mcpToken: process.env.SIGNOZ_MCP_TOKEN ?? "",
-  },
   n8n: {
     webhookBaseUrl: process.env.N8N_WEBHOOK_BASE_URL ?? "http://localhost:5678",
     apiKey: process.env.N8N_API_KEY ?? "",

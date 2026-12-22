@@ -138,6 +138,14 @@ Each stage ends with backend + dashboard typecheck, dashboard build, a commit, a
 - Update `README.md`, `PROJECT_OVERVIEW.md`, `CURSOR_GUIDE.md`, `CONTRIBUTING.md`, `demoscript.md`, dashboard landing copy.
 - Untracked local files under `infra/signoz/` and `pours/` are not touched by git; I'll list them for you to delete manually.
 - Check for unused npm dependencies (none SigNoz-specific today).
+- Done:
+  - Removed `config.signoz` and the `SIGNOZ_*` env vars. The compose OTLP default is now empty, so export is off.
+  - Deleted the tracked `infra/signoz/*` files plus `casting.yaml` and `casting.yaml.lock`.
+  - Removed the `.gitignore` Foundry block and the SigNoz probes in `verify-vps-deploy.sh`.
+  - Issue templates: the SigNoz contact link is gone.
+  - Rewrote the docs; the demo script's "SigNoz proof" segment is now `runs:inspect`.
+  - Removed `@opentelemetry/sdk-trace-base`. Nothing imported it directly, and `sdk-node` still brings it in.
+  - The n8n workflow's `host.docker.internal:3001` URLs stay, since they point at the backend.
 
 ### Stage 6 — Verification
 

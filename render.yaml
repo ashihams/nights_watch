@@ -1,6 +1,5 @@
 # Nights Watch backend on Render (free web service).
 # Dashboard: deploy separately on Vercel with VITE_API_URL=https://<this-service>.onrender.com
-# SigNoz is not hosted here — run locally / record demo video (graceful degradation).
 services:
   - type: web
     name: nights-watch-backend
@@ -23,10 +22,6 @@ services:
         sync: false
       - key: OPENAI_API_KEY
         sync: false
-      # Point at a reachable SigNoz only if you have one; otherwise leave unset (degraded).
+      # Optional: any OTLP HTTP collector; leave unset to disable telemetry export.
       - key: OTEL_EXPORTER_OTLP_ENDPOINT
-        sync: false
-      - key: SIGNOZ_QUERY_API_URL
-        sync: false
-      - key: SIGNOZ_MCP_ENDPOINT
         sync: false

@@ -1,6 +1,6 @@
 /**
  * Local durable checkpoint store (SQLite via node:sqlite).
- * This is the source of truth for rollback — never reconstruct state from SigNoz.
+ * This is the source of truth for rollback — never reconstruct state from telemetry.
  */
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";

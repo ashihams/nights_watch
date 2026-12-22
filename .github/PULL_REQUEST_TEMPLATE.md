@@ -8,7 +8,7 @@
 
 
 ## Test plan
-- [ ] `cd backend && npm run typecheck`
+- [ ] `cd backend && npm run typecheck && npm test`
 - [ ] `cd dashboard && npm run typecheck && npm run build`
 - [ ] Manual / demo path exercised (if applicable)
 

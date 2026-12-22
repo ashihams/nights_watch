@@ -1,6 +1,6 @@
 /**
- * Checkpoint Manager — owns durable run state + emits correlated SigNoz spans.
- * Rollback (Phase 5) must read from this store, never from SigNoz.
+ * Checkpoint Manager — owns durable run state + emits correlated OTel spans.
+ * Rollback (Phase 5) must read from this store, never from telemetry.
  * Phase 7: auto pre-irreversible checkpoints via plan step constraints.
  */
 import type { SpanContext } from "@opentelemetry/api";
@@ -83,7 +83,7 @@ export async function createCheckpoint(
   // 1) Persist full object locally (source of truth for rollback).
   saveCheckpoint(checkpoint);
 
-  // 2) Emit summary span to SigNoz (observability only — not for restore).
+  // 2) Emit summary span (observability only — not for restore).
   await withChildSpan(
     input.parentSpanContext,
     SpanNames.CHECKPOINT_CREATED,

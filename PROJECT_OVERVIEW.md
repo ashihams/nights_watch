@@ -18,7 +18,7 @@ AI agents fail silently in a specific, underdiscussed way: not by getting hacked
 5. Rolls back to the last safe checkpoint — not a full restart — and re-plans from there.
 6. Resumes automatically, or after human approval, depending on severity.
 
-The core architectural bet, and the thing that differentiates this from a typical "AI observability dashboard" project: **the Policy Engine queries SigNoz live, at decision time, to decide what to do next.** SigNoz isn't just where logs go to be looked at later — it's an active input to the Supervisor's runtime decisions.
+The core architectural bet, and the thing that differentiates this from a typical "AI observability dashboard" project: **the Policy Engine reads the run's own history at decision time.** Every evaluation is recorded in a local policy history (SQLite), and that history plus the plan, recent steps and checkpoints are active inputs to scoring and explanation — not just records to look at later. Nothing depends on an external observability service; OpenTelemetry export is optional.
 
 ---
 
@@ -41,9 +41,9 @@ Policy Engine   Checkpoint Manager   Recovery Engine
    │                 │                  │
    └─────────────────┼──────────────────┘
                      │
-            OpenTelemetry SDK
+     Local SQLite (checkpoints + policy history)
                      │
-                  SigNoz
+     OpenTelemetry SDK ──▶ optional OTLP collector
                      ▲
                      │
           n8n Workflow Engine
@@ -60,13 +60,16 @@ Runs the actual agent workflow as a visual n8n workflow: search flights → sele
 **Nights Watch Backend (TypeScript)**
 The brain. Three modules:
 - **Policy Engine** — rule-based (explicitly called "policy," not "drift detection") evaluation of each proposed/actual n8n step against the original plan. Produces a Policy Score (0–100) and a rule-trace of which rules fired.
-- **Checkpoint Manager** — owns the actual checkpoint state (current step, artifacts produced, budget consumed) in a local, fast, durable store. Also emits a correlated `checkpoint.created` span to SigNoz for observability/visibility, keyed by the same checkpoint id — but that span is a record, not the mechanism rollback depends on.
-- **Recovery Engine** — executes rollback (reconstruct state from the Checkpoint Manager's own store, not from SigNoz), triggers re-plan, and manages resume. Emits recovery outcome metrics.
+- **Checkpoint Manager** — owns the actual checkpoint state (current step, artifacts produced, budget consumed) in a local, fast, durable store. Also emits a correlated `checkpoint.created` OTel span (exported only if a collector is configured), keyed by the same checkpoint id — but that span is a record, not the mechanism rollback depends on.
+- **Recovery Engine** — executes rollback (reconstruct state from the Checkpoint Manager's own store, never from telemetry), triggers re-plan, and manages resume. Emits recovery outcome metrics.
 
-**SigNoz**
-Owns observability, not execution state. Two access patterns, chosen deliberately by data-latency tolerance:
-- **Direct Query API** — used by the Policy Engine for decision-support queries that are on the critical path (previous policy violations this run, budget trend, correlated recent logs). Fast, deterministic, typed — no LLM/agentic indirection here, because the Policy Engine runs on every step and can't tolerate MCP's added latency/non-determinism.
-- **SigNoz MCP** — used by the Explanation Layer (and optionally a human-facing "investigate this pause" feature on the dashboard) for exploratory, LLM-driven querying. This only fires occasionally (on a violation), so the extra cost/latency of MCP is a non-issue, and it's the right tool where an LLM should decide what context is relevant rather than you pre-specifying every query.
+**Local history and context (SQLite)**
+Decision support lives next to execution state, behind two small interfaces so either can be swapped later:
+- **HistoryProvider** — the Policy Engine records every evaluation and reads this run's prior scores and budget hint before scoring. Prior elevated scores are noted in the rule trace (weight 0) and never change the score. If history is unavailable the engine keeps scoring on local rules.
+- **ContextProvider** — the Explanation Layer gathers the plan goal and steps, recent evaluated steps, recent checkpoints and the fired rules. That context grounds the LLM prompt, or the deterministic explanation when no LLM key is set.
+
+**OpenTelemetry (optional)**
+When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, spans and metrics go to any OTLP HTTP collector. When it is unset, or the collector is unreachable, the app behaves identically.
 
 **React Dashboard**
 Live view via WebSocket: Policy Score over time, checkpoint markers, the explanation feed (plain-language "why" for each violation), recovery metrics panel, and — if time allows — the human-approval control (approve/reject a paused execution).
@@ -76,10 +79,10 @@ Live view via WebSocket: Policy Score over time, checkpoint markers, the explana
 | | Live Context (critical path) | Observability Context (decision support) |
 |---|---|---|
 | **What** | Current workflow node, current checkpoint, current tool, current execution state, current token usage | Previous policy violations, recovery metrics, historical traces, budget trends, correlated logs |
-| **Source** | Checkpoint Manager / Supervisor's own store | SigNoz (Query API or MCP) |
-| **Latency tolerance** | Immediate — the agent loop is blocked on this | Acceptable to be higher — informs but doesn't block real-time execution |
+| **Source** | Checkpoint Manager / Supervisor's own store | Local policy history + checkpoints (HistoryProvider / ContextProvider) |
+| **Latency tolerance** | Immediate — the agent loop is blocked on this | Informs but doesn't block — failures degrade to local rules / deterministic text |
 
-This is the single most important architectural rule in the project. If you ever find yourself about to make a rollback depend on a SigNoz query, stop — that's the wrong data source for that decision.
+This is the single most important architectural rule in the project. Rollback reads checkpoints only; decision-support context can degrade, but must never block or change a restore.
 
 ---
 
@@ -91,13 +94,12 @@ This is the single most important architectural rule in the project. If you ever
 | Backend | **TypeScript (Node.js)** | Type safety for checkpoint schemas and policy rule definitions; matches dashboard language for shared types |
 | Backend framework | **Express or Fastify** (Fastify preferred for perf + built-in schema validation) | Lightweight, fast to stand up in a week |
 | Real-time updates | **WebSocket** (e.g. `ws` or Socket.IO) | Push live Policy Score / pause / explanation events to dashboard |
-| Checkpoint store | **SQLite (via better-sqlite3) or Redis** | Fast, durable, zero/low ops overhead for a hackathon build; owns execution-critical state independent of SigNoz |
-| Observability backend | **SigNoz** (self-hosted via Docker, or SigNoz Cloud) | OpenTelemetry-native; traces, metrics, logs, dashboards, alerts, Query API, and MCP server all in one platform |
-| Instrumentation | **OpenTelemetry SDK for Node.js** | Emits checkpoint spans, policy evaluation span events, custom metrics |
+| Checkpoint store + policy history | **SQLite (`node:sqlite`)** | Fast, durable, zero ops; owns execution-critical state and decision-support history |
+| Instrumentation | **OpenTelemetry SDK for Node.js** (optional export) | Emits checkpoint spans, policy evaluation span events, custom metrics to any OTLP collector |
 | LLM calls (Planner, Policy explanation, Re-plan) | **Anthropic API (Claude)** or OpenAI — pick one and stay consistent | Structured plan generation, plain-language explanations, re-planning |
-| Explanation Layer / investigation queries | **SigNoz MCP server** + LLM tool-calling | Agentic, exploratory querying against SigNoz for context |
+| Explanation context | **Local ContextProvider** (plan, recent steps, checkpoints, fired rules) | Deterministic, offline, and works without an LLM key |
 | Dashboard | **React + TypeScript + Tailwind CSS** | Fast to build, matches architecture diagram, good for live demo polish |
-| Charts on dashboard | **Recharts or a native SigNoz embed/iframe** | Policy Score timeline, recovery metrics panels |
+| Charts on dashboard | **Recharts / native SVG** | Policy Score timeline, recovery metrics panels |
 
 ---
 
@@ -105,14 +107,9 @@ This is the single most important architectural rule in the project. If you ever
 
 Do these before Cursor starts generating code, so the agent has real endpoints/credentials to wire against rather than placeholders.
 
-### 4.1 SigNoz
-- [ ] Decide: self-host (Docker Compose, fastest for a hackathon) or SigNoz Cloud (less setup, no infra to manage during the demo week — recommended given the time constraint).
-- [ ] If self-hosting: follow SigNoz's official self-host install guide, confirm the OTel Collector endpoint is reachable (default gRPC `4317` / HTTP `4318`).
-- [ ] If using SigNoz Cloud: create an account, note your ingestion endpoint and ingestion key.
-- [ ] Confirm you can view the SigNoz UI and that a test span/metric successfully shows up (send one manually to sanity-check before building anything else).
-- [ ] Locate and note the **Query API** base URL and auth token/API key for your SigNoz instance (needed by the Policy Engine).
-- [ ] Confirm SigNoz's **MCP server** is available for your instance/plan, get its endpoint and any auth token it needs. If it's not available for your setup, flag this immediately — the Explanation Layer's architecture depends on it, and you'd need a fallback plan (e.g., Explanation Layer falls back to Query API only, still legitimate but less differentiated).
-- [ ] Set up at least one **Alert Rule** in SigNoz on a custom metric (you'll create the actual Policy Score metric during the build, but confirm you know how to configure alert rules in the UI beforehand).
+### 4.1 Telemetry (optional)
+- [ ] Nothing required — history and explanation context are local.
+- [ ] If you want traces/metrics elsewhere, point `OTEL_EXPORTER_OTLP_ENDPOINT` at any OTLP HTTP collector and run `npm run otel:test` from `backend/` to send a smoke-test span.
 
 ### 4.2 n8n
 - [ ] Decide: self-hosted (Docker) or n8n Cloud.
@@ -126,8 +123,8 @@ Do these before Cursor starts generating code, so the agent has real endpoints/c
 ### 4.4 Local Dev Environment
 - [ ] Node.js (LTS version) installed.
 - [ ] Package manager decided (npm, pnpm, or yarn — pick one, stay consistent across backend and dashboard).
-- [ ] Docker installed if self-hosting SigNoz and/or n8n locally.
-- [ ] `.env` file strategy decided — you'll need to store: SigNoz OTel endpoint, SigNoz Query API URL + token, SigNoz MCP endpoint + token, n8n webhook base URL + API key, LLM API key. Keep a `.env.example` in the repo with keys but no values.
+- [ ] Docker installed if running the app or n8n via compose.
+- [ ] `.env` (all optional): n8n webhook base URL + API key, LLM API key, optional OTLP endpoint. Keep `.env.example` in the repo with keys but no values.
 
 ### 4.5 Repo & Docs
 - [ ] Create the repo, add `PROJECT_OVERVIEW.md` (this doc) and `CURSOR_GUIDE.md` at the root so Cursor has them as context from the start.
@@ -143,7 +140,7 @@ Do these before Cursor starts generating code, so the agent has real endpoints/c
 
 ## 5. Scope Recap (locked, for reference)
 
-**Must-have:** one scenario (travel booking), plan generation + checkpoints, rule-based Policy Engine, threshold-triggered pause, rollback to checkpoint, re-plan + resume, Explanation Layer, deep SigNoz integration (Query API + MCP + dashboard + alert rule), demo script + README.
+**Must-have:** one scenario (travel booking), plan generation + checkpoints, rule-based Policy Engine, threshold-triggered pause, rollback to checkpoint, re-plan + resume, Explanation Layer, local policy history + explanation context, optional OTel export, demo script + README.
 
 **Nice-to-have (in order):** human-approval UI, auto-checkpoints before irreversible actions, dynamic budget tracking.
 

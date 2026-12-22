@@ -1,8 +1,10 @@
 # Nights Watch
 
-Runtime resilience for AI agents — **SigNoz as a control plane**, not a passive dashboard.
+Runtime resilience for AI agents — **a control plane for agent execution**, not a passive dashboard.
 
 An n8n (or CLI) travel-booking agent executes a plan. A TypeScript **Supervisor** scores every step against that plan, explains violations in plain language, pauses for human approval on medium severity, rolls back to a local checkpoint before irreversible actions, re-plans, and resumes — without restarting from scratch.
+
+Nights Watch is self-contained: policy history, explanation context and checkpoints all live in a local SQLite file. OpenTelemetry export is optional and works with any OTLP collector.
 
 Companion docs: [`PROJECT_OVERVIEW.md`](./PROJECT_OVERVIEW.md) · [`CURSOR_GUIDE.md`](./CURSOR_GUIDE.md) · [`CONTRIBUTING.md`](./CONTRIBUTING.md)
 
@@ -12,21 +14,21 @@ Companion docs: [`PROJECT_OVERVIEW.md`](./PROJECT_OVERVIEW.md) · [`CURSOR_GUIDE
 
 | Phase | Focus | Status |
 |---|---|---|
-| 0 | Scaffold + OTel → SigNoz | Done |
+| 0 | Scaffold + optional OTel export | Done |
 | 1 | Plan + Executor (n8n / happy-path harness) | Done |
 | 2 | Checkpoint Manager (SQLite + `checkpoint.created`) | Done |
-| 3 | Policy Engine (rules + Query API + score) | Done |
-| 4 | Explanation Layer (MCP + LLM + `policy.explanation`) | Done |
+| 3 | Policy Engine (rules + local history + score) | Done |
+| 4 | Explanation Layer (local context + LLM + `policy.explanation`) | Done |
 | 5 | Recovery Engine (rollback → re-plan → resume) | Done |
 | 6 | Live React dashboard (Art Deco control room) | Done |
 | 7 | Human approval + pre-irreversible checkpoints | Done |
-| 8 | Demo prep (README, casting, demo script, free live link) | Done · live on Vercel + Render |
+| 8 | Demo prep (README, demo script, free live link) | Done · live on Vercel + Render |
 
 ---
 
 ## Architecture
 
-SigNoz owns **observability**. The Supervisor owns **execution state**. Rollback never depends on a SigNoz query — only on the local SQLite checkpoint store. SigNoz still receives correlated spans for every checkpoint, policy evaluation, explanation, and recovery outcome.
+The Supervisor owns **execution state** and **policy history**, both in local SQLite. Rollback reads only from the checkpoint store. Every checkpoint, policy evaluation, explanation and recovery outcome is also emitted as an OTel span/metric — exported only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 
 ```mermaid
 flowchart TB
@@ -51,35 +53,28 @@ flowchart TB
     SUP --> CP
     SUP --> EXP
     SUP --> REC
-    DB[("SQLite<br/>checkpoints<br/>source of truth")]
+    DB[("SQLite<br/>checkpoints · policy history")]
     CP --> DB
+    POL -->|prior scores| DB
+    EXP -->|local context| DB
+    REC -->|restore| DB
   end
 
-  subgraph SigNoz["SigNoz · self-hosted via Foundry"]
-    OTLP["OTLP 4317 / 4318"]
-    QAPI["Query API"]
-    MCP["MCP server"]
-    TR["Traces · metrics · logs"]
-    OTLP --> TR
-    QAPI --> TR
-    MCP --> TR
-  end
+  OTLP["Optional OTLP collector<br/>(any backend)"]
 
   UI -->|REST + WebSocket| SUP
   N8N -->|step webhooks / prepare-step| SUP
   CLI -->|/runs/demo · /webhooks/n8n/step| SUP
-  SUP -->|OpenTelemetry SDK| OTLP
-  POL -->|decision-support · every step| QAPI
-  EXP -->|exploratory context · on violation| MCP
+  SUP -.->|OpenTelemetry SDK · if configured| OTLP
 ```
 
-### Access rules (do not blur)
+### Data paths
 
-| Consumer | SigNoz path | Why |
+| Consumer | Reads from | Why |
 |---|---|---|
-| Policy Engine | **Query API only** | On every step; needs fast, typed, deterministic answers |
-| Explanation Layer | **MCP only** | Occasional; LLM decides what context to pull |
-| Rollback / resume | **Local SQLite only** | Never reconstruct state from SigNoz spans |
+| Policy Engine | **Local policy history** (SQLite) | Prior scores for this run; informational only, never changes the score |
+| Explanation Layer | **Local context** (plan, recent steps, checkpoints, fired rules) | Grounds the LLM — or the deterministic fallback when no key is set |
+| Rollback / resume | **Local checkpoints only** | Never reconstruct state from telemetry |
 
 ---
 
@@ -95,7 +90,7 @@ flowchart TD
   D -->|score low| E[Feed: in-policy step]
   E --> F[Executor: select]
   F --> G[Policy evaluate]
-  G -->|score ≥ pause · medium| H[Explain via MCP + LLM]
+  G -->|score ≥ pause · medium| H[Explain with local context + LLM]
   H --> I[Status: awaiting_approval]
   I --> J{Human decision}
   J -->|Reject| K[Rollback from SQLite CP]
@@ -126,48 +121,34 @@ flowchart TD
 ## Repo layout
 
 ```
-casting.yaml / casting.yaml.lock   Foundry casting (judge-reproducible SigNoz)
-backend/                           Fastify + OTel + policy / checkpoints / recovery / explanation
+backend/                           Fastify + OTel + policy / history / checkpoints / recovery / explanation
 dashboard/                         React + Vite + Tailwind control room
 n8n-workflows/                     travel-booking Executor export
-infra/signoz/                      WSL helpers (port expose, verify scripts)
-docker-compose.yml                 Backend + dashboard (SigNoz separate via Foundry)
+docker-compose.yml                 Backend + dashboard
 docker-compose.vps.yml             Loopback-only port bind for always-on VPS
 render.yaml                        Render free backend blueprint
 dashboard/vercel.json              Vercel SPA rewrites
 scripts/verify-vps-deploy.sh       Post-deploy checks on the VPS
+docs/remove-signoz.md              Notes on the move from SigNoz to local history
 ```
 
 ---
 
 ## Quick start
 
-### 1. SigNoz (Foundry)
-
-Judges can reproduce the SigNoz stack from the repo-root casting:
-
-```bash
-curl -fsSL https://signoz.io/foundry.sh | bash
-foundryctl cast -f casting.yaml
-# UI typically http://localhost:8080 · OTLP http://localhost:4318 · MCP :8000
-```
-
-`casting.yaml` enables the **SigNoz MCP server** (required for the Explanation Layer). `casting.yaml.lock` pins the forged resolution.
-
-### 2. App env
+### 1. App env (optional)
 
 ```bash
 cp .env.example .env
-# OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
-# SIGNOZ_QUERY_API_URL=http://localhost:8080
-# SIGNOZ_MCP_ENDPOINT=http://localhost:8000
-# Optional: ANTHROPIC_API_KEY / OPENAI_API_KEY for richer plans & explanations
+# Everything works with the defaults. Optional:
+#   ANTHROPIC_API_KEY / OPENAI_API_KEY   richer plans & explanations
+#   OTEL_EXPORTER_OTLP_ENDPOINT          export traces + metrics to any OTLP HTTP collector
 ```
 
-### 3. Backend + dashboard
+### 2. Backend + dashboard
 
 ```bash
-# Option A — Docker (app only)
+# Option A — Docker
 docker compose up --build
 # API  http://localhost:3001/health
 # UI   http://localhost:5173   (/api and /ws proxied)
@@ -177,7 +158,7 @@ cd backend && npm install && npm run dev
 cd dashboard && npm install && npm run dev
 ```
 
-### 4. Run the demo harness
+### 3. Run the demo harness
 
 ```bash
 cd backend
@@ -187,20 +168,27 @@ npm run happy-path:drift    # $1200 bait → pause → CLI auto-reject → rollb
 
 On the dashboard: **Start run (inject drift)** → **Reject & recover** when the approval panel appears. Watch Policy Score, explanation feed, and Recovery Health update live.
 
-### Verify in SigNoz UI
+### 4. Inspect a run
 
-1. Traces → filter `service.name = nights-watch` and `run.id = <id>`
-2. Open the `run.execute` waterfall: `executor.step`, `checkpoint.created` (including `pre_irreversible`), `policy.evaluation`, `policy.explanation`, `human.decision`, `checkpoint.restored`, `recovery.outcome`
-3. CLI: `npm run spans:verify -- <runId>` · local CPs: `npm run checkpoints:list -- <runId>`
+```bash
+cd backend
+npm run runs:inspect -- <runId>       # policy evaluations (fired rules) + checkpoints
+npm run checkpoints:list -- <runId>   # full checkpoint objects (rollback source)
+npm test                              # unit tests (history, policy, explanation, otel, run report)
+```
+
+### Optional: export telemetry
+
+Set `OTEL_EXPORTER_OTLP_ENDPOINT` (e.g. `http://localhost:4318`) to send spans and metrics to any OTLP HTTP collector, then `npm run otel:test` to emit a smoke-test span. Spans per run (`run.id` attribute): `run.execute`, `executor.step`, `checkpoint.created`, `policy.evaluation`, `policy.explanation`, `human.decision`, `checkpoint.restored`, `recovery.outcome`. An unreachable collector is logged once and never blocks a run.
 
 ---
 
 ## Demo path (judges)
 
-1. Open the **live control room** (URL below) — or locally: `foundryctl cast -f casting.yaml` then `docker compose up --build`.
+1. Open the **live control room** (URL below) — or locally: `docker compose up --build`.
 2. **Start run (inject drift)** → **Reject & recover**.
-3. Show SigNoz trace for the same `run.id` (score spike, explanation, pre-irreversible CP before book, recovery). On the VPS, SigNoz is **not** public — use the recorded demo video or an SSH tunnel (see Live deployment).
-4. Optional: `npm run happy-path:drift` for an unattended CLI path (auto-rejects medium pause).
+3. Point out the score spike (40, `budget_breach`), the plain-language explanation, rollback to `search_complete`, the pre-irreversible checkpoint before book, and the recovered booking.
+4. Optional: `npm run happy-path:drift` for an unattended CLI path, then `npm run runs:inspect -- <runId>`.
 
 Timed walkthrough: [`demoscript.md`](./demoscript.md).
 
@@ -213,14 +201,13 @@ Timed walkthrough: [`demoscript.md`](./demoscript.md).
 
 ### Quick free path: Vercel (UI) + Render (API)
 
-Best for a submission link within about an hour. **SigNoz is not on Render** — use graceful degradation + a recorded local demo for traces.
+Best for a submission link within about an hour. No other services are needed.
 
 ```mermaid
 flowchart LR
   Judges[Judges] --> Vercel[Vercel dashboard]
-  Vercel -->|HTTPS REST| Render[Render Fastify]
+  Vercel -->|HTTPS REST| Render[Render Fastify + SQLite]
   Vercel -->|WSS| Render
-  SigNozLocal[SigNoz local video only]
 ```
 
 #### 1. Backend on Render
@@ -231,7 +218,7 @@ flowchart LR
 4. Env vars:
    - `CORS_ORIGINS` = your Vercel URL (add after step 2), e.g. `https://nights-watch.vercel.app` (comma-separate `http://localhost:5173` if needed)
    - Optional: `ANTHROPIC_API_KEY` (deterministic demo works without it)
-   - Leave `SIGNOZ_*` / `OTEL_*` unset for public deploy (degraded)
+   - Optional: `OTEL_EXPORTER_OTLP_ENDPOINT` if you have a reachable collector; leave unset otherwise
 5. Deploy → copy service URL, e.g. `https://nights-watch-backend.onrender.com`.
 6. Confirm: `https://<render-host>/health` returns OK (first hit may take ~30s on free cold start).
 
@@ -255,11 +242,11 @@ Local Docker / same-origin still works with **no** `VITE_API_URL` (nginx `/api` 
 
 ---
 
-### Optional: full stack on a VPS (app + SigNoz)
+### Optional: always-on VPS
 
-Use this only if you want Foundry SigNoz on the same always-on host (Oracle Always Free / Hetzner). More setup than Vercel + Render.
+Use this if you want the app on one always-on host (Oracle Always Free / Hetzner) instead of Vercel + Render.
 
-**Free VM option:** [Oracle Cloud Always Free](https://www.oracle.com/cloud/free/) Ampere **2 OCPU / 12 GB** + Caddy + [nip.io](https://nip.io).
+**Free VM option:** [Oracle Cloud Always Free](https://www.oracle.com/cloud/free/) Ampere + Caddy + [nip.io](https://nip.io). The app alone fits comfortably in 1 OCPU / 6 GB.
 
 ### VPS architecture
 
@@ -267,9 +254,7 @@ Use this only if you want Foundry SigNoz on the same always-on host (Oracle Alwa
 flowchart LR
   Judges[Judges browser] -->|HTTPS nip.io| Caddy[Caddy on VPS]
   Caddy -->|127.0.0.1:5173 only| Nginx[Dashboard nginx]
-  Nginx -->|same Docker network| API[Backend]
-  API -->|OTLP Query MCP internal only| SigNoz[Foundry SigNoz localhost]
-  Ops[Operator] -->|SSH local forward| SigNoz
+  Nginx -->|same Docker network| API[Backend + SQLite]
 ```
 
 Same-origin nginx proxies `/api` and `/ws` on the VPS path.
@@ -278,22 +263,6 @@ Same-origin nginx proxies `/api` and `/ws` on the VPS path.
 |---|---|---|
 | Control room (`:5173` → nginx) | **Yes** | Caddy → `127.0.0.1:5173` only (HTTPS via Let's Encrypt on nip.io) |
 | Backend `:3001` | No | Loopback; reached via nginx `/api` and `/ws` |
-| SigNoz UI `:8080`, MCP `:8000`, OTLP `:4317`/`:4318` | **No** | Never open in OCI Security List. Ops: `ssh -L 8080:127.0.0.1:8080 ubuntu@<ip>` |
-
-**Critical:** Caddy must reverse-proxy the **dashboard** (`5173`), **not** SigNoz (`8080`). Pointing Caddy at `8080` would put the unauthenticated SigNoz UI on the open internet.
-
-Graceful degradation: if SigNoz is down, the app still runs. Trace proof for judges can live in the **recorded demo video**.
-
-### Sizing (Oracle Always Free — current limits)
-
-As of **15 Jun 2026**, Always Free Ampere A1 is **2 OCPU / 12 GB total** (not the older 4 / 24 in many guides). Provision **2 OCPU / 12 GB** from the start — enough headroom for SigNoz (docs minimum ~4 GB) + this app. Do not request the old 4/24; accounts still on the old shape have been resized or shut down.
-
-| Shape | Spec | Use |
-|---|---|---|
-| **VM.Standard.A1.Flex (default)** | **2 OCPU / 12 GB** Arm | Free always-on judge link |
-| Paid CX32 / similar | 8 GB+ x86 | Only if Oracle capacity blocks you |
-
-**Fallback if Ampere stays “Out of capacity”:** stop burning hours — switch to an app-only free host (e.g. Fly.io) with SigNoz omitted (degraded mode + demo video). That path needs a separate compose/env pass; do not block the submission on OCI capacity forever.
 
 ### 1. Create the Oracle Cloud account
 
@@ -305,12 +274,12 @@ As of **15 Jun 2026**, Always Free Ampere A1 is **2 OCPU / 12 GB total** (not th
 Console → **Compute → Instances → Create instance**.
 
 1. Name: e.g. `nights-watch-vps`.
-2. **Image and shape → Edit → Change shape:** Ampere → `VM.Standard.A1.Flex` → **2 OCPUs / 12 GB**.
+2. **Image and shape → Edit → Change shape:** Ampere → `VM.Standard.A1.Flex`.
 3. Image: **Ubuntu 24.04** (or 22.04).
 4. SSH: **Generate a key pair** and download the private key.
 5. Default VCN → **Create**.
 
-If **Out of capacity for shape VM.Standard.A1.Flex**: try another Availability Domain, retry every 10–15 minutes, or fall back to app-only free hosting (above).
+If **Out of capacity for shape VM.Standard.A1.Flex**: try another Availability Domain, retry every 10–15 minutes, or use Vercel + Render (above).
 
 ### 3. SSH in
 
@@ -328,7 +297,7 @@ OCI has a **cloud** Security List **and** a default **iptables** firewall — bo
 - Source `0.0.0.0/0`, TCP **80** (Let's Encrypt HTTP-01)
 - Source `0.0.0.0/0`, TCP **443** (HTTPS)
 
-Do **not** open `8080`, `4317`, `4318`, `8000`, or `3001`.
+Do **not** open `3001` or `5173`.
 
 **OS (inside SSH):**
 
@@ -352,30 +321,15 @@ docker --version
 
 ```bash
 sudo apt-get update && sudo apt-get install -y git
-git clone https://github.com/ashihams/Nights-Watch.git
-cd Nights-Watch
-# Prefer the branch with deploy overlays if not yet on main:
-# git checkout feature/phase-8-demo-prep
+git clone https://github.com/ashihams/nights_watch.git
+cd nights_watch
 ```
 
-### 7. Foundry SigNoz (internal-only)
-
-```bash
-curl -fsSL https://signoz.io/foundry.sh | bash
-source ~/.bashrc
-foundryctl version
-foundryctl cast -f casting.yaml
-curl -s http://127.0.0.1:8080/api/v1/health   # OK from the VM
-```
-
-With 8080 closed in the Security List, the internet cannot reach SigNoz.
-
-### 8. App env + compose (loopback publish)
+### 7. App env + compose (loopback publish)
 
 ```bash
 cp .env.example .env
-# Optional: ANTHROPIC_API_KEY / OPENAI_API_KEY
-# Leave SIGNOZ_* / OTEL_* for compose defaults (host.docker.internal)
+# Optional: ANTHROPIC_API_KEY / OPENAI_API_KEY / OTEL_EXPORTER_OTLP_ENDPOINT
 
 docker compose -f docker-compose.yml -f docker-compose.vps.yml up -d --build
 docker compose -f docker-compose.yml -f docker-compose.vps.yml ps
@@ -385,16 +339,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:5173/
 
 [`docker-compose.vps.yml`](./docker-compose.vps.yml) binds dashboard/backend to `127.0.0.1` so only Caddy (on the host) is public.
 
-**Verify backend → SigNoz** (Linux `host-gateway`; do not assume WSL/Desktop behavior):
-
-```bash
-docker compose -f docker-compose.yml -f docker-compose.vps.yml exec backend \
-  node -e "fetch('http://host.docker.internal:8080/api/v1/health').then(r=>console.log(r.status)).catch(e=>{console.error(e);process.exit(1)})"
-```
-
-Expect `200`.
-
-### 9. Caddy + nip.io (HTTPS, no domain)
+### 8. Caddy + nip.io (HTTPS, no domain)
 
 Default hostname: public IP with dots → dashes + `.nip.io`  
 (e.g. `203.0.113.45` → `https://203-0-113-45.nip.io`).
@@ -422,37 +367,27 @@ sudo systemctl reload caddy
 
 First HTTPS hit may take 10–30s while Let's Encrypt issues the cert. If you already own a domain, put that name in the Caddyfile instead of nip.io and point DNS A → the instance IP.
 
-### 10. Keep it alive across reboot
+### 9. Keep it alive across reboot
 
 ```bash
 docker update --restart unless-stopped $(docker ps -q)
 sudo systemctl enable caddy
 ```
 
-### 11. Verification checklist (before Phase 8 Done)
+### 10. Verification checklist
 
 ```bash
 chmod +x scripts/verify-vps-deploy.sh
 ./scripts/verify-vps-deploy.sh "https://${HOST}"
-# optional: PUBLIC_HOST=$IP ./scripts/verify-vps-deploy.sh "https://${HOST}"
 ```
 
 Manual gates:
 
 - [ ] Public URL works on **phone mobile data** (not home Wi‑Fi / not from the VM)
 - [ ] Padlock HTTPS, dashboard loads, `/api/health` OK
-- [ ] In-container SigNoz health via `host.docker.internal` (step 8)
 - [ ] **Start run (inject drift)** → **Reject & recover** → booking completes
-- [ ] Stop SigNoz once; control room still loads / degrades cleanly
-- [ ] `8080` / `8000` / `4318` **not** reachable from the public internet
+- [ ] `3001` / `5173` **not** reachable from the public internet
 - [ ] Live URL pasted into this README + [`demoscript.md`](./demoscript.md)
-
-### Ops: SigNoz UI without exposing it
-
-```bash
-ssh -i ~/Downloads/ssh-key-*.key -L 8080:127.0.0.1:8080 ubuntu@<public-ip>
-# open http://localhost:8080 on your laptop
-```
 
 ---
 
@@ -466,7 +401,7 @@ ssh -i ~/Downloads/ssh-key-*.key -L 8080:127.0.0.1:8080 ubuntu@<public-ip>
 
 1. **Live cost / token gauge** on the control room — a first-class panel that charts spend (and optionally LLM token cost) against the approved ceiling as the run progresses, not only when a rule fires.
 2. **Budget-ceiling hard-stop independent of Policy Score** — today a hard stop only fires when the composite Policy Score crosses the hard-stop threshold. Dynamic budgeting would halt the Executor when `budgetConsumed >= ceiling` even if other rules keep the score below that line (e.g. many small in-tool drifts that never individually look “high severity”).
-3. **Separate telemetry** — emit dedicated OTel metrics (e.g. `budget.consumed`, `budget.remaining_ratio`) so SigNoz dashboards and alert rules can page on spend alone, without conflating cost with tool-mismatch or step-order weights.
+3. **Separate telemetry** — emit dedicated OTel metrics (e.g. `budget.consumed`, `budget.remaining_ratio`) so any OTLP backend's dashboards and alert rules can page on spend alone, without conflating cost with tool-mismatch or step-order weights.
 4. **Planner / re-plan awareness** — feed remaining budget into re-plan prompts so recovery prefers cheaper paths after a near-ceiling run, rather than only reacting after the next over-budget select/book.
 
 **Why it was deferred:** Phase 7 prioritized human approval and pre-irreversible checkpoints (higher demo leverage). Budget is already partially enforced via policy rules; a full gauge + independent hard-stop is the natural next control-plane loop once the demo path is stable.
@@ -479,7 +414,7 @@ ssh -i ~/Downloads/ssh-key-*.key -L 8080:127.0.0.1:8080 ubuntu@<public-ip>
 
 GitHub Actions on push/PR to `main`:
 
-- Backend `npm run typecheck`
+- Backend `npm run typecheck` + `npm test`
 - Dashboard `npm run typecheck` + `npm run build`
 - Sanity check that `.env` is not tracked
 
@@ -489,29 +424,16 @@ GitHub Actions on push/PR to `main`:
 
 Documentation and specs this project was built against:
 
-### SigNoz & Foundry
-
-- [SigNoz documentation](https://signoz.io/docs/) — platform overview, self-host, instrumentation
-- [Introducing SigNoz Foundry](https://signoz.io/blog/introducing-signoz-foundry/) — one-config deployment model
-- [SigNoz/foundry](https://github.com/SigNoz/foundry) — `foundryctl` CLI, casting / moldings / pours
-- [Foundry casting concept](https://github.com/SigNoz/foundry/blob/main/docs/concepts/casting.md) — `casting.yaml` structure
-- [Foundry CLI reference](https://github.com/SigNoz/foundry/blob/main/docs/reference/cli.md) — `gauge` / `forge` / `cast`
-- This repo’s judge-facing casting: [`casting.yaml`](./casting.yaml) · [`casting.yaml.lock`](./casting.yaml.lock)
-
-### SigNoz MCP & Query API
-
-- [SigNoz MCP server](https://signoz.io/docs/llm/mcp/) — MCP used by the Explanation Layer only
-- SigNoz Query API (HTTP) — used by the Policy Engine for prior-score / decision-support context on every step
-
 ### OpenTelemetry
 
 - [OpenTelemetry](https://opentelemetry.io/docs/) — traces, metrics, semantic conventions
-- [OTel JS / Node SDK](https://opentelemetry.io/docs/languages/js/) — backend instrumentation (`checkpoint.created`, `policy.evaluation`, `policy.explanation`, recovery metrics)
+- [OTel JS / Node SDK](https://opentelemetry.io/docs/languages/js/) — optional backend instrumentation (`checkpoint.created`, `policy.evaluation`, `policy.explanation`, recovery metrics)
 
 ### Executor & app stack
 
 - [n8n documentation](https://docs.n8n.io/) — Executor workflow (`n8n-workflows/travel-booking.json`)
 - [Fastify](https://fastify.dev/) — backend HTTP + WebSocket attachment
+- [Node.js `node:sqlite`](https://nodejs.org/api/sqlite.html) — checkpoint store and policy history
 - [React](https://react.dev/) · [Vite](https://vitejs.dev/) · [Tailwind CSS](https://tailwindcss.com/) — dashboard
 
 ### Project specs (in-repo)
@@ -519,6 +441,7 @@ Documentation and specs this project was built against:
 - [`PROJECT_OVERVIEW.md`](./PROJECT_OVERVIEW.md) — idea, architecture rules, scope lock, demo script outline
 - [`CURSOR_GUIDE.md`](./CURSOR_GUIDE.md) — phase checklist and non-negotiable implementation rules
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md) — local workflow and PR expectations
+- [`docs/remove-signoz.md`](./docs/remove-signoz.md) — audit and plan for running without SigNoz
 
 ---
 

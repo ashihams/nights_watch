@@ -1,6 +1,6 @@
 /**
  * Plain-text report of one run from local SQLite (policy evaluations + checkpoints).
- * Replaces the old ClickHouse span lookup — no collector or network needed.
+ * No collector or network needed.
  */
 import { listCheckpointsForRun } from "../checkpoints/store.js";
 import type { Checkpoint } from "../types/checkpoint.js";

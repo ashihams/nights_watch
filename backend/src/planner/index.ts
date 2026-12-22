@@ -2,7 +2,7 @@
  * Planner — single responsibility: turn a user task string into a validated Plan.
  * Uses the LLM provider when configured; otherwise a deterministic travel-booking
  * fallback so Phase 1 plumbing can be verified without an API key.
- * Does not call SigNoz (Query API or MCP).
+ * Does not read policy history or telemetry.
  */
 import { config } from "../config/index.js";
 import { parsePlan, type Plan } from "../types/plan.js";
