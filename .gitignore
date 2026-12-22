@@ -55,3 +55,5 @@ temp/
 # === Cursor / local agent ===
 .cursor/
 .cursorignore
+.vercel
+.env*
