@@ -62,7 +62,7 @@ async function main(): Promise<void> {
       recovered?: boolean;
       lastPolicyScore?: number;
       lastRecoveryDetail?: string;
-      lastExplanation?: { text: string; mcpInvoked: boolean; mcpOk: boolean };
+      lastExplanation?: { text: string; contextSource: string; contextOk: boolean };
     };
     if (run.status !== lastStatus) {
       console.log(
@@ -91,7 +91,7 @@ async function main(): Promise<void> {
       }
       if (run.lastExplanation?.text) {
         console.log(
-          `[happy-path] explanation mcpInvoked=${run.lastExplanation.mcpInvoked} mcpOk=${run.lastExplanation.mcpOk}: ${run.lastExplanation.text}`,
+          `[happy-path] explanation context=${run.lastExplanation.contextSource} contextOk=${run.lastExplanation.contextOk}: ${run.lastExplanation.text}`,
         );
       }
       console.log(

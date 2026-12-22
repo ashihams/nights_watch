@@ -1,6 +1,7 @@
 /**
  * Explanation Layer — plain-language "why" for policy violations.
- * Exploratory context comes from the ContextProvider (currently SigNoz MCP).
+ * Context comes from the ContextProvider (local plan, history and checkpoints).
+ * Works without an LLM key via the deterministic fallback.
  * Pushes explanations to the dashboard WebSocket feed.
  */
 import { z } from "zod";
@@ -15,13 +16,13 @@ import type { StepReport } from "../types/step-report.js";
 
 export const ExplanationSchema = z.object({
   text: z.string().min(1).max(600),
-  mcpInvoked: z.boolean(),
-  mcpOk: z.boolean(),
+  contextSource: z.string().min(1),
+  contextOk: z.boolean(),
   source: z.enum(["llm", "deterministic_fallback"]),
 });
 export type Explanation = z.infer<typeof ExplanationSchema>;
 
-function deterministicExplanation(input: {
+export function deterministicExplanation(input: {
   plan: Plan;
   evaluation: PolicyEvaluation;
   report: StepReport;
@@ -32,9 +33,12 @@ function deterministicExplanation(input: {
     .map((r) => r.detail)
     .join("; ");
   const sentence1 = `The agent planned to keep spend under $${input.plan.maxBudget}, but step "${input.report.stepId}" used tool ${input.report.tool} at $${input.report.costUsd} (policy score ${input.evaluation.score}).`;
-  const sentence2 = fired
-    ? `Rules fired: ${fired}. ${input.contextNote}`
-    : `No named rules beyond score aggregation. ${input.contextNote}`;
+  const lead = fired
+    ? `Rules fired: ${fired}`
+    : "No named rules beyond score aggregation";
+  const sentence2 = input.contextNote
+    ? `${lead}; ${input.contextNote}.`
+    : `${lead}.`;
   return `${sentence1} ${sentence2}`.slice(0, 500);
 }
 
@@ -121,7 +125,7 @@ export async function explainViolation(input: {
     `Action: step=${input.report.stepId} tool=${input.report.tool} costUsd=${input.report.costUsd}`,
     `Policy score: ${input.evaluation.score}`,
     `Rule trace: ${JSON.stringify(input.evaluation.ruleTrace)}`,
-    `MCP context (may be empty/error): ${ctx.text.slice(0, 2000) || ctx.error || "(none)"}`,
+    `Local context:\n${ctx.text.slice(0, 2000) || ctx.error || "(none)"}`,
     "Write 1-2 plain sentences explaining the violation to a human operator.",
   ].join("\n");
 
@@ -142,8 +146,8 @@ export async function explainViolation(input: {
 
   const explanation = ExplanationSchema.parse({
     text,
-    mcpInvoked: ctx.invoked,
-    mcpOk: ctx.ok,
+    contextSource: ctx.source,
+    contextOk: ctx.ok,
     source,
   });
 
@@ -155,18 +159,18 @@ export async function explainViolation(input: {
       "step.id": input.report.stepId,
       "checkpoint.id": input.evaluation.checkpointId,
       "policy.score": input.evaluation.score,
-      "explanation.mcp_invoked": explanation.mcpInvoked,
-      "explanation.mcp_ok": explanation.mcpOk,
+      "explanation.context_source": explanation.contextSource,
+      "explanation.context_ok": explanation.contextOk,
       "explanation.source": explanation.source,
     },
     (span) => {
       span.addEvent("policy.explanation", {
         "explanation.text": explanation.text,
-        "mcp.tool": ctx.tool,
-        "mcp.ok": explanation.mcpOk,
+        "context.tool": ctx.tool,
+        "context.ok": explanation.contextOk,
       });
       if (ctx.error) {
-        span.addEvent("signoz.mcp.degraded", {
+        span.addEvent("explanation.context.degraded", {
           error: String(ctx.error).slice(0, 500),
         });
       }
@@ -178,13 +182,13 @@ export async function explainViolation(input: {
     stepId: input.report.stepId,
     score: input.evaluation.score,
     text: explanation.text,
-    mcpInvoked: explanation.mcpInvoked,
-    mcpOk: explanation.mcpOk,
+    contextSource: explanation.contextSource,
+    contextOk: explanation.contextOk,
     timestamp: new Date().toISOString(),
   });
 
   console.log(
-    `[explanation] run=${input.runId} mcpInvoked=${explanation.mcpInvoked} mcpOk=${explanation.mcpOk} source=${explanation.source} text=${explanation.text}`,
+    `[explanation] run=${input.runId} context=${explanation.contextSource} contextOk=${explanation.contextOk} source=${explanation.source} text=${explanation.text}`,
   );
 
   return explanation;

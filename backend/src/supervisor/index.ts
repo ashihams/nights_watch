@@ -2,7 +2,7 @@
  * Supervisor — owns live execution state for a run.
  * Phase 2: local checkpoints + checkpoint.created spans.
  * Phase 3: Policy Engine on each step (Query API for prior context).
- * Phase 4: Explanation Layer (SigNoz MCP + LLM) on pause threshold.
+ * Phase 4: Explanation Layer (local context + optional LLM) on pause threshold.
  * Phase 5: Recovery Engine (rollback from local store + re-plan + resume).
  * Phase 7: auto-checkpoint before irreversible steps; human approval on medium.
  */
@@ -154,15 +154,14 @@ function pushFeedEvent(
   stepId: string,
   score: number,
   text: string,
-  opts?: { mcpInvoked?: boolean; mcpOk?: boolean },
 ): void {
   broadcastExplanation({
     runId: run.runId,
     stepId,
     score,
     text,
-    mcpInvoked: opts?.mcpInvoked ?? false,
-    mcpOk: opts?.mcpOk ?? true,
+    contextSource: "none",
+    contextOk: true,
     timestamp: new Date().toISOString(),
   });
 }
@@ -447,7 +446,7 @@ export async function recordStepReport(
         `[supervisor] medium bypassed (prior approve) run=${run.runId} step=${report.stepId} score=${evaluation.score}`,
       );
     } else {
-      // Phase 4: explain before pause / recovery (MCP + LLM) — also WS-broadcasts
+      // Phase 4: explain before pause / recovery (local context + LLM) — also WS-broadcasts
       try {
         run.lastExplanation = await explainViolation({
           runId: run.runId,

@@ -11,8 +11,9 @@ export type ExplanationEvent = {
   stepId: string;
   score: number;
   text: string;
-  mcpInvoked: boolean;
-  mcpOk: boolean;
+  /** Where explanation context came from ("local"; "none" for plain feed lines). */
+  contextSource: string;
+  contextOk: boolean;
   timestamp: string;
 };
 

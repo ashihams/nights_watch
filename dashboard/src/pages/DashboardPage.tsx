@@ -367,7 +367,7 @@ export function DashboardPage({ onHome }: { onHome: () => void }) {
                           : kind === "approval"
                             ? "border-nw-gold/50 bg-nw-midnight/40"
                             : kind === "violation"
-                              ? e.mcpOk
+                              ? e.contextOk
                                 ? "border-nw-gold/40 bg-nw-bg/60"
                                 : "border-amber-700/60 bg-amber-950/30"
                               : "border-nw-gold/25 bg-nw-bg/40"
@@ -379,10 +379,10 @@ export function DashboardPage({ onHome }: { onHome: () => void }) {
                       {kind === "violation" ? (
                         <span
                           className={
-                            e.mcpOk ? "text-emerald-400/90" : "text-amber-300"
+                            e.contextOk ? "text-emerald-400/90" : "text-amber-300"
                           }
                         >
-                          MCP {e.mcpOk ? "ok" : "degraded"}
+                          context {e.contextOk ? "ok" : "degraded"}
                         </span>
                       ) : (
                         <span className="text-emerald-400/90">{kind}</span>
