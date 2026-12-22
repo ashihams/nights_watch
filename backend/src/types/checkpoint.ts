@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * Checkpoint schema — full object lives in the local SQLite store.
- * SigNoz `checkpoint.created` spans carry summary attributes only
+ * Optional OTel `checkpoint.created` spans carry summary attributes only
  * (id, runId, index, label, planStep, budgetConsumed, timestamp).
  */
 export const CheckpointSchema = z.object({

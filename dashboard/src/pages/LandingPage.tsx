@@ -14,12 +14,12 @@ const STEPS = [
   {
     roman: "III",
     title: "Observe",
-    body: "Every step emits OTel spans into SigNoz, keyed by run.id.",
+    body: "Every step is recorded in local history (and optional OTel spans), keyed by run.id.",
   },
   {
     roman: "IV",
     title: "Policy",
-    body: "Rule-based Policy Engine scores the action against the plan (Query API for context).",
+    body: "Rule-based Policy Engine scores the action against the plan, with this run's prior scores as context.",
   },
   {
     roman: "V",
@@ -64,8 +64,8 @@ export function LandingPage({
             Agents that don&apos;t fail loudly quietly drift off-plan
           </h1>
           <p className="mt-4 max-w-md text-base leading-relaxed text-nw-muted">
-            Runtime resilience for AI agents — SigNoz as a control plane, not a
-            passive dashboard.
+            Runtime resilience for AI agents — a control plane, not a passive
+            dashboard.
           </p>
           <div className="mt-10 flex flex-wrap gap-4">
             <Button variant="solid" onClick={onOpenDashboard}>
@@ -111,9 +111,9 @@ export function LandingPage({
               Nights Watch watches execution against the original plan, scores
               each action, explains violations in plain language, rolls back to
               the last safe checkpoint, re-plans, and resumes — without
-              restarting from scratch. The Policy Engine queries SigNoz live at
-              decision time; observability is an active input, not a postmortem
-              archive.
+              restarting from scratch. The Policy Engine reads the run&apos;s
+              history at decision time; observability is an active input, not
+              a postmortem archive.
             </p>
           </div>
         </div>
@@ -171,7 +171,7 @@ export function LandingPage({
           <p className="mt-8 font-display text-2xl leading-snug tracking-[0.06em] text-nw-fg md:text-3xl">
             Not another pretty traces page. Drift is scored against an approved
             plan, explained, rolled back from a local checkpoint store, and
-            resumed — with SigNoz on the decision path.
+            resumed — with run history on the decision path.
           </p>
         </div>
       </section>

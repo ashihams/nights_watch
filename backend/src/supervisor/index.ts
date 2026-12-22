@@ -1,7 +1,7 @@
 /**
  * Supervisor — owns live execution state for a run.
  * Phase 2: local checkpoints + checkpoint.created spans.
- * Phase 3: Policy Engine on each step (Query API for prior context).
+ * Phase 3: Policy Engine on each step (local history for prior context).
  * Phase 4: Explanation Layer (local context + optional LLM) on pause threshold.
  * Phase 5: Recovery Engine (rollback from local store + re-plan + resume).
  * Phase 7: auto-checkpoint before irreversible steps; human approval on medium.

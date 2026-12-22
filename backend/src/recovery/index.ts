@@ -1,7 +1,7 @@
 /**
  * Recovery Engine — severity→action, rollback from local Checkpoint store, re-plan.
- * SigNoz access: none for restore (local SQLite only). Emits recovery OTel metrics/spans.
- * Never reconstructs state from SigNoz.
+ * Restores from local SQLite only. Emits recovery OTel metrics/spans (no-ops when export is off).
+ * Never reconstructs state from telemetry.
  */
 import type { SpanContext } from "@opentelemetry/api";
 import { generatePlan } from "../planner/index.js";

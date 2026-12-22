@@ -18,7 +18,7 @@ labels: bug
 
 - OS:
 - Node:
-- SigNoz (Cloud / self-host):
+- OTel export (off / collector):
 - Phase / module:
 
 ## Logs / screenshots

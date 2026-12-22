@@ -1,5 +1,4 @@
-# Nights Watch — backend + dashboard only.
-# SigNoz runs as its own stack (infra/signoz/); reach it via host.docker.internal.
+# Nights Watch — backend + dashboard. No external services required.
 services:
   backend:
     build:
@@ -12,16 +11,10 @@ services:
       NODE_ENV: ${NODE_ENV:-production}
       CHECKPOINT_DB_PATH: ${CHECKPOINT_DB_PATH:-./data/checkpoints.sqlite}
 
-      # OTel → SigNoz (outside compose)
-      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://host.docker.internal:4318}
+      # Optional OTLP export (empty = disabled), e.g. http://host.docker.internal:4318
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_EXPORTER_OTLP_HEADERS: ${OTEL_EXPORTER_OTLP_HEADERS:-}
       OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-nights-watch}
-
-      # SigNoz Query API + MCP
-      SIGNOZ_QUERY_API_URL: ${SIGNOZ_QUERY_API_URL:-http://host.docker.internal:8080}
-      SIGNOZ_API_KEY: ${SIGNOZ_API_KEY:-}
-      SIGNOZ_MCP_ENDPOINT: ${SIGNOZ_MCP_ENDPOINT:-http://host.docker.internal:8000}
-      SIGNOZ_MCP_TOKEN: ${SIGNOZ_MCP_TOKEN:-}
 
       # n8n Executor (host or optional compose service below)
       N8N_WEBHOOK_BASE_URL: ${N8N_WEBHOOK_BASE_URL:-http://host.docker.internal:5678}
