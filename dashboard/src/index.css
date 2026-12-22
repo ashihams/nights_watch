@@ -1,0 +1,134 @@
+@import "tailwindcss";
+
+:root {
+  --nw-bg: #0a0a0a;
+  --nw-fg: #f2f0e4;
+  --nw-card: #141414;
+  --nw-gold: #d4af37;
+  --nw-gold-light: #f2e8c4;
+  --nw-midnight: #1e3d59;
+  --nw-border: #d4af37;
+  --nw-muted: #888888;
+  --font-display: "Marcellus", "Times New Roman", serif;
+  --font-body: "Josefin Sans", ui-sans-serif, sans-serif;
+}
+
+@theme {
+  --color-nw-bg: var(--nw-bg);
+  --color-nw-fg: var(--nw-fg);
+  --color-nw-card: var(--nw-card);
+  --color-nw-gold: var(--nw-gold);
+  --color-nw-gold-light: var(--nw-gold-light);
+  --color-nw-midnight: var(--nw-midnight);
+  --color-nw-muted: var(--nw-muted);
+  --font-display: var(--font-display);
+  --font-body: var(--font-body);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--nw-fg);
+  font-family: var(--font-body);
+  background-color: var(--nw-bg);
+  background-image:
+    radial-gradient(
+      ellipse 80% 50% at 50% -10%,
+      rgba(212, 175, 55, 0.12),
+      transparent 55%
+    ),
+    repeating-linear-gradient(
+      45deg,
+      transparent,
+      transparent 12px,
+      rgba(212, 175, 55, 0.035) 12px,
+      rgba(212, 175, 55, 0.035) 13px
+    ),
+    repeating-linear-gradient(
+      -45deg,
+      transparent,
+      transparent 12px,
+      rgba(212, 175, 55, 0.025) 12px,
+      rgba(212, 175, 55, 0.025) 13px
+    );
+}
+
+#root {
+  min-height: 100vh;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.nw-glow {
+  box-shadow: 0 0 15px rgba(212, 175, 55, 0.2);
+}
+
+.nw-glow-strong {
+  box-shadow: 0 0 20px rgba(212, 175, 55, 0.4);
+}
+
+@keyframes nw-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nw-pulse-gold {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(212, 175, 55, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 18px 4px rgba(212, 175, 55, 0.35);
+  }
+}
+
+.nw-enter {
+  animation: nw-fade-up 500ms ease-out both;
+}
+
+.nw-spike {
+  animation: nw-pulse-gold 1.2s ease-in-out 2;
+}
+
+.nw-sunburst {
+  background: radial-gradient(
+    ellipse 70% 55% at 20% 30%,
+    rgba(212, 175, 55, 0.18) 0%,
+    transparent 55%
+  );
+}
+
+@keyframes nw-rule-grow {
+  from {
+    transform: scaleX(0);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+.nw-rule-grow {
+  transform-origin: left center;
+  animation: nw-rule-grow 700ms ease-out 200ms both;
+}
+
+/* Native <select> menus are OS-styled; force readable option text. */
+.nw-select {
+  color: var(--nw-fg);
+  background-color: var(--nw-card);
+}
+
+.nw-select option {
+  color: #0a0a0a;
+  background-color: #f2f0e4;
+}
